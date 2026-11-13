@@ -16,6 +16,7 @@ GnssInsDriver::GnssInsDriver(const rclcpp::NodeOptions & options)
   } catch (const SerialPortException & e) {
     RCLCPP_ERROR(get_logger(), e.what());
     rclcpp::shutdown();
+    return;
   }
   diagnostic_updater_ = std::make_shared<diagnostic_updater::Updater>(this);
   diagnostic_updater_->setHardwareID("ROBINS_GNSS_INS");
