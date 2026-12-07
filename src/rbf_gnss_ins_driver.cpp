@@ -2,6 +2,9 @@
 
 #include "rclcpp/rclcpp.hpp"
 
+#include <stdexcept>
+#include <string>
+
 namespace rbf_gnss_ins_driver
 {
 GnssInsDriver::GnssInsDriver(const rclcpp::NodeOptions & options)
@@ -25,6 +28,7 @@ GnssInsDriver::GnssInsDriver(const rclcpp::NodeOptions & options)
   converter_ = std::make_shared<Converter>(
     config_params_.use_ros_time_,
     static_cast<Converter::AltitudeMode>(config_params_.altitude_mode_));
+  converter_->set_ins_mapping(config_params_.enu_attitude_, config_params_.body_frame_twist_);
   gnss_parser_ = std::make_shared<GnssStreamParser>(
     std::bind(&GnssInsDriver::binary_callback, this, std::placeholders::_1, std::placeholders::_2),
     std::bind(&GnssInsDriver::nmea_callback, this, std::placeholders::_1));
@@ -71,6 +75,24 @@ void GnssInsDriver::load_parameters()
 
   config_params_.altitude_mode_ = this->declare_parameter("altitude_config.altitude_mode", 0);
 
+  // How INSPVAX attitude and velocity are published; see config/gnss_ins.param.yaml.
+  const std::string attitude_convention =
+    this->declare_parameter("ins_config.attitude_convention", std::string("enu"));
+  const std::string twist_velocity_frame =
+    this->declare_parameter("ins_config.twist_velocity_frame", std::string("body"));
+  if (attitude_convention != "enu" && attitude_convention != "raw") {
+    throw std::invalid_argument(
+      "ins_config.attitude_convention must be \"enu\" or \"raw\", got \"" + attitude_convention +
+      "\"");
+  }
+  if (twist_velocity_frame != "body" && twist_velocity_frame != "enu") {
+    throw std::invalid_argument(
+      "ins_config.twist_velocity_frame must be \"body\" or \"enu\", got \"" +
+      twist_velocity_frame + "\"");
+  }
+  config_params_.enu_attitude_ = attitude_convention == "enu";
+  config_params_.body_frame_twist_ = twist_velocity_frame == "body";
+
   RCLCPP_INFO(this->get_logger(), "-----------------------PARAMS-----------------------");
   RCLCPP_INFO(this->get_logger(), "working_frequency: %d", config_params_.working_frequency_);
   RCLCPP_INFO(this->get_logger(), "serial_port: %s", config_params_.serial_.serial_port_.c_str());
@@ -94,6 +116,8 @@ void GnssInsDriver::load_parameters()
   RCLCPP_INFO(this->get_logger(), "longitude: %f", config_params_.odometry_.long_origin_);
   RCLCPP_INFO(this->get_logger(), "altitude: %f", config_params_.odometry_.alt_origin_);
   RCLCPP_INFO(this->get_logger(), "altitude_mode: %d", config_params_.altitude_mode_);
+  RCLCPP_INFO(this->get_logger(), "ins attitude_convention: %s", attitude_convention.c_str());
+  RCLCPP_INFO(this->get_logger(), "ins twist_velocity_frame: %s", twist_velocity_frame.c_str());
   RCLCPP_INFO(this->get_logger(), "----------------------------------------------------");
 }
 

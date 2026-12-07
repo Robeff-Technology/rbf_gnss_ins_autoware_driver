@@ -99,6 +99,9 @@ The `rbf_gnss_ins_driver.param.yaml` configuration file allows customization of 
 | └─ `altitude`                | Altitude of the origin                           | 0.0                           |
 | **altitude_config**          |                                                  |                               |
 | └─ `altitude_mode`           | Altitude mode (0: orthometric, 1: ellipsoid)     | 0                             |
+| **ins_config**               |                                                  |                               |
+| ├─ `attitude_convention`     | `enu`: yaw = -azimuth, pitch negated (ENU). `raw`: roll/pitch/azimuth as reported (driver up to 63ccda1) | `enu` |
+| └─ `twist_velocity_frame`    | `body`: INS velocity rotated into the vehicle frame. `enu`: unrotated ENU velocity (driver up to 63ccda1) | `body` |
 
 ## Usage
 

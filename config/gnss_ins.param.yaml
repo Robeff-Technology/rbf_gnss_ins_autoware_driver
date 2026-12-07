@@ -33,3 +33,13 @@
 
     altitude_config:
       altitude_mode: 1  # 0: orthometric, 1: ellipsoid
+
+    # How INSPVAX attitude and velocity are published (/robins/ros/imu orientation, odometry,
+    # GnssInsOrientationStamped and the INS twist).
+    ins_config:
+      # "enu": yaw = -azimuth and pitch negated, i.e. ENU with yaw counter-clockwise from East.
+      # "raw": setRPY(roll, pitch, azimuth) with the angles as reported (driver up to 63ccda1).
+      attitude_convention: "enu"
+      # "body": twist linear velocity rotated from ENU into the vehicle frame by the attitude.
+      # "enu":  the device's east/north/up velocity unrotated (driver up to 63ccda1).
+      twist_velocity_frame: "body"

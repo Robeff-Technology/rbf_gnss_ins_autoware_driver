@@ -29,6 +29,19 @@ tf2::Quaternion ins_rpy_to_enu_quaternion(double roll_deg, double pitch_deg, dou
 }
 }  // namespace
 
+tf2::Quaternion Converter::ins_attitude(const InsPvax & ins_pva) const
+{
+  if (enu_attitude_) {
+    return ins_rpy_to_enu_quaternion(ins_pva.roll, ins_pva.pitch, ins_pva.azimuth);
+  }
+  // ins_config.attitude_convention "raw": the angles as reported (driver up to 63ccda1).
+  tf2::Quaternion q;
+  q.setRPY(
+    degree_to_radian(ins_pva.roll), degree_to_radian(ins_pva.pitch),
+    degree_to_radian(ins_pva.azimuth));
+  return q;
+}
+
 std_msgs::msg::Header Converter::create_header(std::string frame_id)
 {
   std_msgs::msg::Header header;
@@ -323,7 +336,7 @@ sensor_msgs::msg::Imu Converter::ins_to_imu_msg(
 {
   sensor_msgs::msg::Imu imu_msg;
   imu_msg.header = create_header(std::move(frame_id));
-  tf2::Quaternion q = ins_rpy_to_enu_quaternion(ins_pva.roll, ins_pva.pitch, ins_pva.azimuth);
+  tf2::Quaternion q = ins_attitude(ins_pva);
 
   imu_msg.orientation.w = q.getW();
   imu_msg.orientation.x = q.getX();
@@ -356,7 +369,7 @@ nav_msgs::msg::Odometry Converter::convert_to_odometry_msg(
   odometry_msg.pose.pose.position.x = x;
   odometry_msg.pose.pose.position.y = y;
   odometry_msg.pose.pose.position.z = z;
-  tf2::Quaternion q = ins_rpy_to_enu_quaternion(ins_pva.roll, ins_pva.pitch, ins_pva.azimuth);
+  tf2::Quaternion q = ins_attitude(ins_pva);
   odometry_msg.pose.pose.orientation.w = q.getW();
   odometry_msg.pose.pose.orientation.x = q.getX();
   odometry_msg.pose.pose.orientation.y = q.getY();
@@ -406,30 +419,41 @@ geometry_msgs::msg::TwistWithCovarianceStamped Converter::ins_to_twist_msg(
   geometry_msgs::msg::TwistWithCovarianceStamped twist_msg;
   twist_msg.header = create_header(std::move(frame_id));
 
-  // INSPVAX velocity is ENU; the twist is published with a body-fixed frame_id,
-  // so rotate it into the vehicle frame using the INS attitude (v_body = R^T v_enu).
-  const tf2::Matrix3x3 rot(ins_rpy_to_enu_quaternion(ins_pva.roll, ins_pva.pitch, ins_pva.azimuth));
-  const tf2::Vector3 vel_enu(ins_pva.east_velocity, ins_pva.north_velocity, ins_pva.up_velocity);
-  const tf2::Vector3 vel_body = rot.transpose() * vel_enu;
-  twist_msg.twist.twist.linear.x = vel_body.x();
-  twist_msg.twist.twist.linear.y = vel_body.y();
-  twist_msg.twist.twist.linear.z = vel_body.z();
+  if (body_frame_twist_) {
+    // INSPVAX velocity is ENU; the twist is published with a body-fixed frame_id,
+    // so rotate it into the vehicle frame using the INS attitude (v_body = R^T v_enu).
+    const tf2::Matrix3x3 rot(ins_attitude(ins_pva));
+    const tf2::Vector3 vel_enu(ins_pva.east_velocity, ins_pva.north_velocity, ins_pva.up_velocity);
+    const tf2::Vector3 vel_body = rot.transpose() * vel_enu;
+    twist_msg.twist.twist.linear.x = vel_body.x();
+    twist_msg.twist.twist.linear.y = vel_body.y();
+    twist_msg.twist.twist.linear.z = vel_body.z();
+
+    // Rotate the ENU velocity covariance into the body frame: C_body = R^T C_enu R.
+    tf2::Matrix3x3 cov_enu(
+      ins_pva.std_dev_east_velocity * ins_pva.std_dev_east_velocity, 0.0, 0.0, 0.0,
+      ins_pva.std_dev_north_velocity * ins_pva.std_dev_north_velocity, 0.0, 0.0, 0.0,
+      ins_pva.std_dev_up_velocity * ins_pva.std_dev_up_velocity);
+    const tf2::Matrix3x3 cov_body = rot.transpose() * cov_enu * rot;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        twist_msg.twist.covariance[i * 6 + j] = cov_body[i][j];
+      }
+    }
+  } else {
+    // ins_config.twist_velocity_frame "enu": the device's ENU velocity and its variances as
+    // they are, under the same frame_id (driver up to 63ccda1).
+    twist_msg.twist.twist.linear.x = ins_pva.east_velocity;
+    twist_msg.twist.twist.linear.y = ins_pva.north_velocity;
+    twist_msg.twist.twist.linear.z = ins_pva.up_velocity;
+    twist_msg.twist.covariance[0] = ins_pva.std_dev_east_velocity * ins_pva.std_dev_east_velocity;
+    twist_msg.twist.covariance[7] = ins_pva.std_dev_north_velocity * ins_pva.std_dev_north_velocity;
+    twist_msg.twist.covariance[14] = ins_pva.std_dev_up_velocity * ins_pva.std_dev_up_velocity;
+  }
   twist_msg.twist.twist.angular.x = degree_to_radian(raw_gyro_to_deg_s(raw_imux.x_gyro_output));
   twist_msg.twist.twist.angular.y =
     -1.0 * degree_to_radian(raw_gyro_to_deg_s(raw_imux.y_gyro_output));
   twist_msg.twist.twist.angular.z = degree_to_radian(raw_gyro_to_deg_s(raw_imux.z_gyro_output));
-
-  // Rotate the ENU velocity covariance into the body frame: C_body = R^T C_enu R.
-  tf2::Matrix3x3 cov_enu(
-    ins_pva.std_dev_east_velocity * ins_pva.std_dev_east_velocity, 0.0, 0.0, 0.0,
-    ins_pva.std_dev_north_velocity * ins_pva.std_dev_north_velocity, 0.0, 0.0, 0.0,
-    ins_pva.std_dev_up_velocity * ins_pva.std_dev_up_velocity);
-  const tf2::Matrix3x3 cov_body = rot.transpose() * cov_enu * rot;
-  for (int i = 0; i < 3; ++i) {
-    for (int j = 0; j < 3; ++j) {
-      twist_msg.twist.covariance[i * 6 + j] = cov_body[i][j];
-    }
-  }
   return twist_msg;
 }
 
@@ -439,7 +463,7 @@ autoware_sensing_msgs::msg::GnssInsOrientationStamped Converter::ins_to_orientat
   autoware_sensing_msgs::msg::GnssInsOrientationStamped orientation_msg;
   orientation_msg.header = create_header(std::move(frame_id));
 
-  tf2::Quaternion q = ins_rpy_to_enu_quaternion(ins_pva.roll, ins_pva.pitch, ins_pva.azimuth);
+  tf2::Quaternion q = ins_attitude(ins_pva);
   orientation_msg.orientation.orientation.x = q.getX();
   orientation_msg.orientation.orientation.y = q.getY();
   orientation_msg.orientation.orientation.z = q.getZ();

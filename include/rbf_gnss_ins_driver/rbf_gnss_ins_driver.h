@@ -38,6 +38,9 @@ public:
     int working_frequency_;
     bool use_ros_time_;
     int altitude_mode_;
+    // ins_config: attitude_convention "enu" / "raw", twist_velocity_frame "body" / "enu".
+    bool enu_attitude_;
+    bool body_frame_twist_;
 
     struct serial
     {

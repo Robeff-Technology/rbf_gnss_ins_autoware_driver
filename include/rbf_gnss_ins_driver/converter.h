@@ -16,6 +16,7 @@
 #include <std_msgs/msg/header.hpp>
 
 #include <rbf_gnss_ins_driver/structs.h>
+#include <tf2/LinearMath/Quaternion.h>
 #include <tf2_ros/transform_broadcaster.h>
 
 #include <cstdint>
@@ -32,6 +33,10 @@ private:
   std_msgs::msg::Header create_header(std::string frame_id);
   int64_t timestamp_;
   bool use_ros_time_;
+  // INSPVAX mapping, see ins_config in config/gnss_ins.param.yaml. Defaults: the current mapping.
+  bool enu_attitude_{true};
+  bool body_frame_twist_{true};
+  tf2::Quaternion ins_attitude(const InsPvax & ins_pva) const;
 
 public:
   enum AltitudeMode : uint8_t { ORTHOMETRIC = 0, ELLIPSOIDAL = 1 };
@@ -42,6 +47,15 @@ public:
   : use_ros_time_(use_ros_time), altitude_mode_(altitude_mode){};
   // Destructor
   ~Converter() = default;
+
+  // enu_attitude: false publishes setRPY(roll, pitch, azimuth) as the device reports them.
+  // body_frame_twist: false publishes the INS twist's linear velocity in ENU, unrotated.
+  // Both false reproduce the driver up to 63ccda1.
+  void set_ins_mapping(bool enu_attitude, bool body_frame_twist)
+  {
+    enu_attitude_ = enu_attitude;
+    body_frame_twist_ = body_frame_twist;
+  }
 
   bool is_delay_high(int64_t timestamp);
 
