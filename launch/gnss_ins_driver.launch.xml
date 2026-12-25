@@ -2,8 +2,9 @@
 <launch>
   <arg name="rbf_gnss_ins_config_path" default="$(find-pkg-share rbf_gnss_ins_driver)/config/gnss_ins.param.yaml"/>
 
-  <!-- GNSS-INS driver -->
-  <node pkg="rbf_gnss_ins_driver" exec="rbf_gnss_ins_component_driver" name="rbf_gnss_ins_driver" output="both">
+  <!-- GNSS-INS driver. It ends when it cannot open the serial port or can no longer read it (the device
+       comes up after the computer, or its cable is pulled): started again until the device answers. -->
+  <node pkg="rbf_gnss_ins_driver" exec="rbf_gnss_ins_component_driver" name="rbf_gnss_ins_driver" output="both" respawn="true" respawn_delay="5.0">
     <param from="$(var rbf_gnss_ins_config_path)"/>
   </node>
 
